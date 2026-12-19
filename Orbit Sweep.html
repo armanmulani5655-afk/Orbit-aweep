@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Orbit Sweep</title>
+<meta name="claude:search" content="Orbit Sweep is a one-button arcade game. You steer a comet around a small sun by holding to swing wide and releasing to dive in close, collecting stardust and dodging tumbling rocks. It has a dark, glowing night-sky look and works with mouse, touch or keyboard. Similar in spirit to orbit and gravity arcade games.">
+<style>
+:root{--bg:#160d2b;--panel:#241545;--sun:#ffb347;--comet:#7ff0e0;--dust:#fff1a8;--rock:#ff5d8f;--ink:#f3ecff;--muted:#a898cf;color-scheme:dark;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+html,body{height:100%;margin:0;background:var(--bg);color:var(--ink);font-family:"Trebuchet MS","Segoe UI",Verdana,sans-serif;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}
+body{position:relative}
+canvas{display:block;width:100%;height:100%}
+#ov{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:20px;background:rgba(22,13,43,.72)}
+#ov.hide{display:none}
+.card{max-width:340px;text-align:center;background:var(--panel);border:2px solid var(--comet);border-radius:18px;padding:26px 24px}
+h1{margin:0 0 6px;font-size:2.2rem;letter-spacing:.02em;color:var(--sun)}
+p{margin:0 0 16px;line-height:1.5;color:var(--muted)}
+#stat{font-size:1.1rem;color:var(--ink)}
+button{font:inherit;font-weight:700;font-size:1.1rem;padding:12px 30px;border:0;border-radius:999px;background:var(--comet);color:#0e0820;cursor:pointer}
+button:focus-visible{outline:3px solid var(--dust);outline-offset:3px}
+</style>
+</head>
+<body>
+<canvas id="c" aria-label="Orbit Sweep game board"></canvas>
+<div id="ov"><div class="card">
+<h1 id="ttl">Orbit Sweep</h1>
+<p id="msg">Hold to swing wide. Let go to dive close to the sun. Grab stardust, dodge the rocks.</p>
+<p id="stat" hidden></p>
+<button id="go">Start</button>
+<p style="margin:14px 0 0;font-size:.85rem">Mouse, touch, or hold Space</p>
+</div></div>
+<script>
+const cv=document.getElementById('c'),ctx=cv.getContext('2d'),ov=document.getElementById('ov');
+const go=document.getElementById('go'),ttl=document.getElementById('ttl'),msg=document.getElementById('msg'),stat=document.getElementById('stat');
+const C={sun:'#ffb347',comet:'#7ff0e0',dust:'#fff1a8',rock:'#ff5d8f',ink:'#f3ecff'};
+const FONT='"Trebuchet MS","Segoe UI",Verdana,sans-serif';
+let W,H,cx,cy,R0,R1,dpr,state='menu',score=0,best=0,lives=3,combo=0,got=0,t=0,a=0,r=0,hold=false;
+let dust=[],rocks=[],parts=[],trail=[],shake=0,inv=0,dT=0,rT=0,pulse=0;
+try{best=+localStorage.getItem('orbitSweepBest')||0}catch(e){}
+const stars=Array.from({length:70},()=>({x:Math.random(),y:Math.random(),s:Math.random()*1.6+.3,p:Math.random()*6}));
+function resize(){dpr=Math.min(devicePixelRatio||1,2);const b=cv.getBoundingClientRect();W=b.width;H=b.height;cv.width=W*dpr;cv.height=H*dpr;ctx.setTransform(dpr,0,0,dpr,0,0);cx=W/2;cy=H/2;const m=Math.min(W,H);R0=m*.13;R1=m*.43;if(!r)r=R0}
+addEventListener('resize',resize);resize();
+let AC;function beep(f,d=.09,ty='sine',v=.05){try{AC=AC||new AudioContext();const o=AC.createOscillator(),g=AC.createGain();o.type=ty;o.frequency.value=f;g.gain.value=v;g.gain.exponentialRampToValueAtTime(.0001,AC.currentTime+d);o.connect(g);g.connect(AC.destination);o.start();o.stop(AC.currentTime+d)}catch(e){}}
+function burst(x,y,col,n,sp){for(let i=0;i<n;i++){const an=Math.random()*6.283,s=Math.random()*sp;parts.push({x,y,vx:Math.cos(an)*s,vy:Math.sin(an)*s,l:.6+Math.random()*.4,col})}}
+function start(){state='play';score=0;lives=3;combo=0;got=0;t=0;dust=[];rocks=[];parts=[];trail=[];inv=0;dT=0;rT=1;ov.classList.add('hide');beep(520,.12,'triangle')}
+function over(){state='over';if(score>best){best=score;try{localStorage.setItem('orbitSweepBest',best)}catch(e){}}
+ttl.textContent='Burned out';msg.textContent='The sun keeps its stardust for the next run.';stat.hidden=false;stat.textContent='Score '+score+'  |  Best '+best;go.textContent='Play again';ov.classList.remove('hide');go.focus()}
+go.onclick=start;
+cv.addEventListener('pointerdown',e=>{hold=true;try{AC=AC||new AudioContext();AC.resume()}catch(_){}});
+addEventListener('pointerup',()=>hold=false);addEventListener('pointercancel',()=>hold=false);
+addEventListener('keydown',e=>{if(e.code==='Space'){e.preventDefault();if(state!=='play'){if(!e.repeat)start()}else hold=true}});
+addEventListener('keyup',e=>{if(e.code==='Space')hold=false});
+function makeRock(){const m=Math.hypot(W,H)/2+40,an=Math.random()*6.283,sx=cx+Math.cos(an)*m,sy=cy+Math.sin(an)*m;
+const ta=Math.random()*6.283,td=Math.random()*R1*.9,tx=cx+Math.cos(ta)*td,ty=cy+Math.sin(ta)*td;
+const d=Math.hypot(tx-sx,ty-sy),sp=Math.min(65+t*.9,200)*(.8+Math.random()*.5),sz=10+Math.random()*16;
+const pts=Array.from({length:8},()=>.7+Math.random()*.5);
+rocks.push({x:sx,y:sy,vx:(tx-sx)/d*sp,vy:(ty-sy)/d*sp,sz,rot:0,vr:(Math.random()-.5)*3,pts,age:0})}
+function update(dt){
+pulse+=dt;
+r+=((hold&&state==='play'||state==='menu'&&Math.sin(pulse)>0?R1:R0)-r)*Math.min(1,dt*(hold?2.4:3.4));
+a+=.9*Math.pow(R1/r,.75)*dt;
+const px=cx+Math.cos(a)*r,py=cy+Math.sin(a)*r;
+trail.push({x:px,y:py});if(trail.length>34)trail.shift();
+shake=Math.max(0,shake-dt*30);inv=Math.max(0,inv-dt);
+parts.forEach(p=>{p.x+=p.vx*dt;p.y+=p.vy*dt;p.vx*=.96;p.vy*=.96;p.l-=dt});parts=parts.filter(p=>p.l>0);
+if(state!=='play')return;
+t+=dt;
+dT-=dt;if(dT<=0&&dust.length<6){dT=1.1;const an=Math.random()*6.283,rr=R0+Math.random()*(R1-R0);dust.push({x:cx+Math.cos(an)*rr,y:cy+Math.sin(an)*rr,l:5.5,m:5.5})}
+rT-=dt;if(rT<=0){rT=Math.max(.45,1.9-t*.02);makeRock()}
+for(const d of dust){d.l-=dt;if(Math.hypot(d.x-px,d.y-py)<20){d.l=-1;d.got=1;combo++;got++;score+=10*Math.min(combo,10);burst(d.x,d.y,C.dust,14,120);beep(440*Math.pow(2,Math.min(combo,12)/12),.1,'sine',.06);
+if(got%8===0&&lives<3){lives++;beep(880,.2,'triangle');burst(px,py,C.comet,24,160)}}
+else if(d.l<=0){combo=0}}
+dust=dust.filter(d=>d.l>0);
+const far=Math.hypot(W,H)/2+80,sunR=R0*.55;
+for(const k of rocks){k.x+=k.vx*dt;k.y+=k.vy*dt;k.rot+=k.vr*dt;k.age+=dt;
+if(Math.hypot(k.x-cx,k.y-cy)<sunR+k.sz*.5){k.dead=1;burst(k.x,k.y,C.sun,16,140);pulse+=0;beep(120,.15,'sawtooth',.04);score+=2}
+else if(k.age>2&&Math.hypot(k.x-cx,k.y-cy)>far)k.dead=1;
+else if(inv<=0&&Math.hypot(k.x-px,k.y-py)<k.sz*.85+7){k.dead=1;lives--;combo=0;inv=1.6;shake=14;burst(px,py,C.rock,28,220);beep(90,.3,'sawtooth',.08);if(lives<=0){over()}}}
+rocks=rocks.filter(k=>!k.dead);
+}
+function draw(){
+ctx.fillStyle='#160d2b';ctx.fillRect(0,0,W,H);
+ctx.save();if(shake>0)ctx.translate((Math.random()-.5)*shake,(Math.random()-.5)*shake);
+for(const s of stars){ctx.globalAlpha=.35+.35*Math.sin(pulse*1.5+s.p);ctx.fillStyle=C.ink;ctx.fillRect(s.x*W,s.y*H,s.s,s.s)}
+ctx.globalAlpha=1;
+ctx.strokeStyle='rgba(127,240,224,.16)';ctx.lineWidth=1.5;ctx.setLineDash([4,8]);
+[R0,R1].forEach(rr=>{ctx.beginPath();ctx.arc(cx,cy,rr,0,6.283);ctx.stroke()});ctx.setLineDash([]);
+const sr=R0*.55,sp=1+Math.sin(pulse*3)*.05;
+let g=ctx.createRadialGradient(cx,cy,sr*.3,cx,cy,sr*3.2*sp);g.addColorStop(0,'rgba(255,179,71,.55)');g.addColorStop(1,'rgba(255,179,71,0)');
+ctx.fillStyle=g;ctx.beginPath();ctx.arc(cx,cy,sr*3.2*sp,0,6.283);ctx.fill();
+ctx.fillStyle=C.sun;ctx.beginPath();ctx.arc(cx,cy,sr*sp,0,6.283);ctx.fill();
+for(const d of dust){const f=Math.max(0,d.l/d.m);ctx.fillStyle='rgba(255,241,168,.25)';ctx.beginPath();ctx.arc(d.x,d.y,12+3*Math.sin(pulse*6),0,6.283);ctx.fill();
+ctx.fillStyle=C.dust;ctx.beginPath();ctx.arc(d.x,d.y,5,0,6.283);ctx.fill();
+ctx.strokeStyle=f<.3?C.rock:C.dust;ctx.lineWidth=2;ctx.beginPath();ctx.arc(d.x,d.y,16,-1.57,-1.57+6.283*f);ctx.stroke()}
+for(const k of rocks){ctx.save();ctx.translate(k.x,k.y);ctx.rotate(k.rot);ctx.fillStyle=C.rock;ctx.beginPath();
+k.pts.forEach((p,i)=>{const an=i/k.pts.length*6.283;const x=Math.cos(an)*k.sz*p,y=Math.sin(an)*k.sz*p;i?ctx.lineTo(x,y):ctx.moveTo(x,y)});ctx.closePath();ctx.fill();
+ctx.fillStyle='rgba(22,13,43,.35)';ctx.beginPath();ctx.arc(k.sz*.2,-k.sz*.15,k.sz*.25,0,6.283);ctx.fill();ctx.restore()}
+if(trail.length&&!(state==='over')){
+for(let i=0;i<trail.length;i++){const p=trail[i],f=i/trail.length;ctx.fillStyle='rgba(127,240,224,'+(f*.5)+')';ctx.beginPath();ctx.arc(p.x,p.y,1+f*6,0,6.283);ctx.fill()}
+const h=trail[trail.length-1];if(inv<=0||Math.floor(pulse*14)%2){
+g=ctx.createRadialGradient(h.x,h.y,0,h.x,h.y,20);g.addColorStop(0,'rgba(127,240,224,.6)');g.addColorStop(1,'rgba(127,240,224,0)');ctx.fillStyle=g;ctx.beginPath();ctx.arc(h.x,h.y,20,0,6.283);ctx.fill();
+ctx.fillStyle=C.comet;ctx.beginPath();ctx.arc(h.x,h.y,8,0,6.283);ctx.fill()}}
+for(const p of parts){ctx.globalAlpha=Math.max(0,p.l*1.6);ctx.fillStyle=p.col;ctx.fillRect(p.x-2,p.y-2,4,4)}
+ctx.globalAlpha=1;ctx.restore();
+if(state==='play'){
+ctx.font='700 22px '+FONT;ctx.textBaseline='top';ctx.textAlign='left';ctx.fillStyle=C.ink;ctx.fillText(String(score),16,14);
+if(combo>1){ctx.font='700 15px '+FONT;ctx.fillStyle=C.dust;ctx.fillText('x'+Math.min(combo,10)+' chain',16,42)}
+ctx.textAlign='right';ctx.font='600 14px '+FONT;ctx.fillStyle='#a898cf';ctx.fillText('Best '+best,W-16,18);
+ctx.textAlign='center';ctx.font='700 22px '+FONT;for(let i=0;i<3;i++){ctx.fillStyle=i<lives?C.rock:'rgba(255,93,143,.2)';ctx.fillText('\u2665',cx+(i-1)*26,12)}
+}}
+let last=performance.now();
+function loop(n){const dt=Math.min(.05,(n-last)/1000);last=n;update(dt);draw();requestAnimationFrame(loop)}
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
